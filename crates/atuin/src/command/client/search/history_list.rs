@@ -15,10 +15,11 @@ use ratatui::backend::FromCrossterm;
 use ratatui::buffer::Buffer;
 use ratatui::crossterm::style;
 use ratatui::layout::Rect;
-use ratatui::style::{Modifier, Style};
+use ratatui::style::Style;
 use ratatui::widgets::{Block, StatefulWidget, Widget};
 
 use super::engines::{AnySearchEngine, SearchEngine};
+use super::selection_ext::get_selection_style;
 use super::syntax;
 
 pub struct HistoryHighlighter<'a> {
@@ -43,18 +44,14 @@ pub struct HistoryList<'a> {
     history: &'a [History],
     block: Option<Block<'a>>,
     inverted: bool,
-    /// Apply an alternative highlighting to the selected row
-    alternate_highlight: bool,
     now: &'a dyn Fn() -> Timestamp,
     /// Time zone absolute timestamps are rendered in
     tz: &'a TimeZone,
-    indicator: &'a str,
     theme: &'a Theme,
     history_highlighter: HistoryHighlighter<'a>,
-    show_numeric_shortcuts: bool,
     syntax_highlight: bool,
     empty_history_row: EmptyHistoryRow,
-    /// Columns to display (in order, after the indicator)
+    /// Columns to display (in order, after the left padding)
     columns: &'a [UiColumn],
 }
 
@@ -112,13 +109,10 @@ impl StatefulWidget for HistoryList<'_> {
                     y: 0,
                     state,
                     inverted: self.inverted,
-                    alternate_highlight: self.alternate_highlight,
                     now: &self.now,
                     tz: self.tz,
-                    indicator: self.indicator,
                     theme: self.theme,
                     history_highlighter: self.history_highlighter,
-                    show_numeric_shortcuts: self.show_numeric_shortcuts,
                     syntax_highlight: self.syntax_highlight,
                     columns: self.columns,
                 }
@@ -141,13 +135,10 @@ impl StatefulWidget for HistoryList<'_> {
             y: 0,
             state,
             inverted: self.inverted,
-            alternate_highlight: self.alternate_highlight,
             now: &self.now,
             tz: self.tz,
-            indicator: self.indicator,
             theme: self.theme,
             history_highlighter: self.history_highlighter,
-            show_numeric_shortcuts: self.show_numeric_shortcuts,
             syntax_highlight: self.syntax_highlight,
             columns: self.columns,
         };
@@ -163,17 +154,14 @@ impl StatefulWidget for HistoryList<'_> {
 }
 
 impl<'a> HistoryList<'a> {
-    #[allow(clippy::too_many_arguments, clippy::fn_params_excessive_bools)]
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         history: &'a [History],
         inverted: bool,
-        alternate_highlight: bool,
         now: &'a dyn Fn() -> Timestamp,
         tz: &'a TimeZone,
-        indicator: &'a str,
         theme: &'a Theme,
         history_highlighter: HistoryHighlighter<'a>,
-        show_numeric_shortcuts: bool,
         syntax_highlight: bool,
         columns: &'a [UiColumn],
     ) -> Self {
@@ -181,13 +169,10 @@ impl<'a> HistoryList<'a> {
             history,
             block: None,
             inverted,
-            alternate_highlight,
             now,
             tz,
-            indicator,
             theme,
             history_highlighter,
-            show_numeric_shortcuts,
             syntax_highlight,
             empty_history_row: EmptyHistoryRow::Hidden,
             columns,
@@ -223,7 +208,7 @@ impl<'a> HistoryList<'a> {
     }
 }
 
-/// Cell widths of one result row: the selection indicator, then each configured column.
+/// Cell widths of one result row: the left padding, then each configured column.
 #[derive(Clone, Copy)]
 pub struct RowLayout<'a> {
     columns: &'a [UiColumn],
@@ -231,14 +216,14 @@ pub struct RowLayout<'a> {
 }
 
 impl<'a> RowLayout<'a> {
-    /// Width of the indicator (`" > "`, a numeric shortcut, or blanks) that starts every row.
-    const INDICATOR_WIDTH: u16 = 3;
+    /// Width of the blank padding that starts every row.
+    const LEFT_PADDING_WIDTH: u16 = 1;
 
     pub fn new(columns: &'a [UiColumn], width: u16) -> Self {
         Self { columns, width }
     }
 
-    /// Width every expanding column gets once the indicator and the fixed columns are placed.
+    /// Width every expanding column gets once the left padding and the fixed columns are placed.
     fn expand_width(self) -> u16 {
         let fixed = self
             .columns
@@ -246,7 +231,7 @@ impl<'a> RowLayout<'a> {
             .filter(|c| !c.expand)
             .map(|c| c.width.saturating_add(1))
             .fold(0, u16::saturating_add);
-        self.width.saturating_sub(Self::INDICATOR_WIDTH.saturating_add(fixed))
+        self.width.saturating_sub(Self::LEFT_PADDING_WIDTH.saturating_add(fixed))
     }
 
     fn column_width(self, column: &UiColumn) -> u16 {
@@ -265,7 +250,7 @@ impl<'a> RowLayout<'a> {
         let start = self.columns[..command]
             .iter()
             .map(|c| self.column_width(c).saturating_add(1))
-            .fold(Self::INDICATOR_WIDTH, u16::saturating_add);
+            .fold(Self::LEFT_PADDING_WIDTH, u16::saturating_add);
         Some(self.width.saturating_sub(start))
     }
 }
@@ -278,34 +263,34 @@ struct DrawState<'a> {
     y: u16,
     state: &'a ListState,
     inverted: bool,
-    alternate_highlight: bool,
     now: &'a dyn Fn() -> Timestamp,
     /// Time zone absolute timestamps are rendered in
     tz: &'a TimeZone,
-    indicator: &'a str,
     theme: &'a Theme,
     history_highlighter: HistoryHighlighter<'a>,
-    show_numeric_shortcuts: bool,
     syntax_highlight: bool,
     columns: &'a [UiColumn],
 }
 
-// these encode the slices of `" > "`, `" {n} "`, or `"   "` in a compact form.
-// Yes, this is a hack, but it makes me feel happy
-static SLICES: &str = " > 1 2 3 4 5 6 7 8 9   ";
-
 impl DrawState<'_> {
+    /// Check if current row is selected
+    fn is_selected(&self) -> bool {
+        self.y as usize + self.state.offset == self.state.selected()
+    }
+
     fn render_empty_row(&mut self) {
-        self.index();
+        self.left_padding();
         self.draw(
             self.history_highlighter.search_input,
             Style::from_crossterm(self.theme.as_style(Meaning::Base)),
         );
+        self.fill_row_remainder();
     }
 
     /// Render a complete row for a history item based on configured columns.
     fn render_row(&mut self, h: &History) {
-        self.index();
+        // Draw left padding (1 space)
+        self.left_padding();
 
         let layout = RowLayout::new(self.columns, self.list_area.width);
 
@@ -327,33 +312,28 @@ impl DrawState<'_> {
                 UiColumnType::Command => self.command(h, width),
             }
         }
+
+        // Fill remaining row width with selection background if selected
+        self.fill_row_remainder();
     }
 
-    fn index(&mut self) {
-        if !self.show_numeric_shortcuts {
-            let i = usize::conv(self.y) + self.state.offset;
-            let is_selected = i == self.state.selected();
-            let prompt: &str = if is_selected {
-                self.indicator
-            } else {
-                "   "
-            };
-            self.draw(prompt, Style::default());
+    /// Draw 1 space left padding
+    fn left_padding(&mut self) {
+        self.draw(" ", Style::default());
+    }
+
+    /// Fill remaining row width with selection background (for selected rows)
+    fn fill_row_remainder(&mut self) {
+        if !self.is_selected() {
             return;
         }
 
-        // these encode the slices of `" > "`, `" {n} "`, or `"   "` in a compact form.
-        // Yes, this is a hack, but it makes me feel happy
-
-        let i = usize::conv(self.y) + self.state.offset;
-        let i = i.checked_sub(self.state.selected);
-        let i = i.unwrap_or(10).min(10) * 2;
-        let prompt: &str = if i == 0 {
-            self.indicator
-        } else {
-            &SLICES[i..i + 3]
-        };
-        self.draw(prompt, Style::default());
+        let selection_style = get_selection_style(self.theme);
+        let remaining = self.list_area.width.saturating_sub(self.x);
+        if remaining > 0 {
+            let spaces = " ".repeat(remaining as usize);
+            self.draw(&spaces, selection_style);
+        }
     }
 
     fn duration(&mut self, h: &History, width: u16) {
@@ -394,16 +374,7 @@ impl DrawState<'_> {
     }
 
     fn command(&mut self, h: &History, _width: u16) {
-        let mut style = self.theme.as_style(Meaning::Base);
-        let mut row_highlighted = false;
-        if !self.alternate_highlight
-            && (usize::conv(self.y) + self.state.offset == self.state.selected)
-        {
-            row_highlighted = true;
-            // if not applying alternative highlighting to the whole row, color the command
-            style = self.theme.as_style(Meaning::AlertError);
-            style.attributes.set(style::Attribute::Bold);
-        }
+        let style = self.theme.as_style(Meaning::Base);
 
         // Build the normalized command string (whitespace-collapsed, control chars escaped)
         let normalized: String =
@@ -411,15 +382,14 @@ impl DrawState<'_> {
 
         let highlight_indices = self.history_highlighter.get_highlight_indices(&normalized);
 
-        // The selected row keeps its single highlight color.
-        let syntax = if self.syntax_highlight && !row_highlighted {
+        let syntax = if self.syntax_highlight {
             syntax::classify(&normalized, h.shell.as_deref())
         } else {
             Vec::new()
         };
 
         // Calculate the available width for the command text.
-        // `self.x` is already past the indicator and any preceding columns,
+        // `self.x` is already past the left padding and any preceding columns,
         // so the remaining width is how far we can draw.
         let avail = usize::conv(self.list_area.width.saturating_sub(self.x));
 
@@ -441,9 +411,6 @@ impl DrawState<'_> {
                 .and_then(|b| syntax.get(b))
                 .map_or(style, |&meaning| self.theme.as_style(meaning));
             if highlighted {
-                if row_highlighted {
-                    char_style = self.theme.as_style(Meaning::AlertWarn);
-                }
                 char_style.attributes.set(style::Attribute::Bold);
             }
 
@@ -525,10 +492,12 @@ impl DrawState<'_> {
             self.list_area.bottom() - self.y - 1
         };
 
-        if self.alternate_highlight
-            && (usize::conv(self.y) + self.state.offset == self.state.selected)
-        {
-            style = style.add_modifier(Modifier::REVERSED);
+        // Apply selection background color to selected row
+        if self.is_selected() {
+            let selection_style = get_selection_style(self.theme);
+            if let Some(bg) = selection_style.bg {
+                style = style.bg(bg);
+            }
         }
 
         let w = usize::conv(self.list_area.width - self.x);
