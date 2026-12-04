@@ -2450,7 +2450,7 @@ Default: `true`
 store_failed = true
 ```
 
-Configures whether to store commands that failed (those with non-zero exit status) or not.
+Configures whether to store commands that failed (those with a non-zero exit status) or not. Setting this to `false` drops any command that exits non-zero, including commands killed by a signal (negative exit codes), and applies whether or not the daemon is enabled.
 
 ### `secrets_filter`
 
@@ -4702,6 +4702,23 @@ fish supports multiple history sessions, so the importer will default to the `fi
 
 Not all of the data in the fish history is preserved, some data about filenames used for each command aren't used by Atuin, so it's discarded.
 
+## `mcfly`
+
+The [McFly](https://github.com/cantino/mcfly) importer reads McFly's SQLite database, `history.db`. It looks for the file in the same places as McFly, in this order:
+
+- `$HOME/.mcfly/history.db`
+- On Linux and other Unix systems, `$XDG_DATA_HOME/mcfly/history.db` or `$HOME/.local/share/mcfly/history.db`
+- On macOS, `$HOME/Library/Application Support/McFly/history.db`
+- On Windows, `$APPDATA\McFly\data\history.db`, then `$LOCALAPPDATA\McFly\data\history.db`
+
+For McFly users, `$HISTFILE` names the shell's own history file, so this importer doesn't read it. To import a database from another location, pass its path with `--file`:
+
+```
+atuin import mcfly --file /path/to/history.db
+```
+
+On its first run, McFly copies the shell's history file into its database without the directory or exit code of each command. Atuin imports those commands with an unknown directory and exit code.
+
 ## nu
 
 This importer reads from Nushell's text history format, which is stored in `$XDG_CONFIG_HOME/nushell/history.txt` or `$HOME/.config/nushell/history.txt`. The filename can't be set otherwise.
@@ -4930,6 +4947,12 @@ Atuin search supports wildcards, with either the `*` or `%` character. By defaul
 | `--inline-height`    | Set the maximum number of lines Atuin's interface should take up                                                                                                                 |
 | `--help`/`-h`        | Print help                                                                                                                                                                       |
 
+## Dates for `--before` and `--after`
+
+Both accept absolute dates (`2021-04-01`, `2021-04-01T15:00:00`) and relative ones (`yesterday 3pm`, `2 hours ago`).
+
+Slash-separated dates are read **day first**, so `01/04/2021` means 1 April 2021, not 4 January. This isn't configurable: the [`dialect`](https://docs.atuin.sh/latest/configuration/config/#dialect) setting applies to the [`stats`](https://docs.atuin.sh/latest/reference/stats/index.md) command only. Prefer the unambiguous `YYYY-MM-DD` form.
+
 ## `atuin search -i`
 
 Use Atuin's interactive search TUI to fuzzy search through your history.
@@ -4957,7 +4980,7 @@ atuin search --exit 1 --exit 2
 atuin search --exclude-exit 0 --exclude-exit 130
 
 # Search for all commands, that failed, from the current dir, and were ran before April 1st 2021
-atuin search --exclude-exit 0 --before 01/04/2021 --cwd .
+atuin search --exclude-exit 0 --before 2021-04-01 --cwd .
 
 # Search for all commands, beginning with cargo, that exited successfully, and were ran after yesterday at 3pm
 atuin search --exit 0 --after "yesterday 3pm" cargo
