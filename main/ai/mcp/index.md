@@ -1,14 +1,18 @@
-# MCP Server
+# Atuin MCP server
 
-Atuin ships with a built-in [MCP (Model Context Protocol)](https://modelcontextprotocol.io/) server, giving AI agents like Claude Code, Codex, Hermes Agent, Kiro CLI, Mistral Vibe, opencode, pi and Cursor access to your shell history. Your agent can look up commands you've run before, check whether they succeeded, and — with [output capture](https://docs.atuin.sh/latest/guide/output-capture/index.md) set up — read what they printed, or search that output for something it remembers seeing.
+Atuin's [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) server lets a connected agent search and read conversations recorded by [Atuin Threads](https://docs.atuin.sh/latest/ai/threads/index.md). For example, Claude Code can look up which tests Codex ran and what they returned without leaving your current conversation.
 
-The history, output and [thread](https://docs.atuin.sh/latest/ai/threads/index.md) tools are read-only. Your agent can read their results, but it can't use these tools to change or delete your history. The optional [feedback tool](#atuin_submit_feedback) sends a message to the Atuin team.
+Your agent can also search shell history, check a command's exit code and read saved output if you enabled [output capture](https://docs.atuin.sh/latest/guide/output-capture/index.md).
+
+The history, output and thread tools are read-only. Your agent can't use them to change or delete your history. The optional [feedback tool](#atuin_submit_feedback) sends a message to the Atuin team.
 
 ## Quick start
 
-Run `atuin threads setup` to enable [Threads](https://docs.atuin.sh/latest/ai/threads/index.md) and register local MCP for every detected supported agent. Builds that include the [Atuin mod](https://docs.atuin.sh/latest/ai/threads/#the-atuin-mod) install it where supported. Setup offers to import new local conversations. Use `atuin threads setup claude-code` to limit MCP, the mod and import to Claude Code. Ongoing capture covers all supported agents. MCP can read threads across agents, shell history and saved command output.
+If you [set up Threads](https://docs.atuin.sh/latest/ai/getting-started/index.md), restart your agent to load the MCP server. Otherwise, run `atuin threads setup` to enable [Threads](https://docs.atuin.sh/latest/ai/threads/index.md) and register local MCP for every detected supported agent. Builds that include the [Atuin mod](https://docs.atuin.sh/latest/ai/threads/#the-atuin-mod) install it where supported. Setup offers to import new local conversations. Use `atuin threads setup claude-code` to limit MCP, the mod and import to Claude Code. Ongoing capture covers all supported agents. MCP can read threads across agents, shell history and saved command output.
 
-With redirected input or output, setup skips import. Pass `--yes` to include local conversations without prompting. [Existing sync and Hub upload rules](https://docs.atuin.sh/latest/ai/threads/#import-and-sync-choices) apply either way.
+With redirected input or output, setup skips import. Pass `--yes` to include local conversations without prompting. [Existing sync and upload settings](https://docs.atuin.sh/latest/ai/threads/#import-and-sync-choices) apply either way.
+
+### Register MCP without setting up Threads
 
 To register MCP on its own, run
 
@@ -60,14 +64,13 @@ npx skills add atuinsh/atuin --skill reconsider
 
 Commit the installed skill, agent links and `skills-lock.json` so teammates get the same instructions when they pull. Each teammate connects their own agent to Atuin. Installing the skill doesn't grant access to other people's threads.
 
-Try `$reconsider` in Codex or `/reconsider` in Claude Code. By default, the agent reviews the past 14 days and suggests up to three opportunities without editing code. With one connected Hub organization, it searches threads shared across that organization. If you belong to several, you can name one. Without an organization, it reviews your personal threads.
+Try `$reconsider` in Codex or `/reconsider` in Claude Code. By default, the agent reviews the past 14 days and suggests up to three opportunities without editing code.
 
 Broad reviews can take time and use many tokens. When available, the agent sends different areas to independent subagents, then asks fresh reviewers to challenge the strongest findings. Ask for a quick scan to limit the work.
 
 - *Run a weekly review.* Start with the last seven days and follow older leads.
 - *Reconsider with this new model.* Revisit blockers across all available history, or specify a date range.
 - *Reconsider my threads from last month.* Limit the review to your own work.
-- *Reconsider the failed migration across our organization.* Find related attempts across projects.
 - *Prove the first suggestion on an isolated snapshot.* Test the proposed change against the current implementation.
 
 ## Setting it up by hand
@@ -198,13 +201,13 @@ Search, list and read your [threads](https://docs.atuin.sh/latest/ai/threads/ind
 
 These need thread capture, which `atuin setup --only --threads --daemon` turns on.
 
-If you upload threads to Atuin Hub, `atuin mcp` can offer Hub's thread tools in place of the local ones. It forwards calls to those tools, including the agent's arguments, to Hub. The feedback setting doesn't affect these calls.
+If you've configured remote thread search, `atuin mcp` forwards calls to the remote server, including the agent's arguments. Turning off feedback doesn't stop these calls.
 
 ### `atuin_submit_feedback`
 
-Feedback is on by default only when you're signed in and this machine syncs automatically with Atuin Hub. It's off if you self-host, sign out, set `auto_sync = false` or set `[sync]` mode to `"off"`. If you use the daemon, setting `daemon.sync_frequency = 0` also turns feedback off.
+Feedback is on by default only when you're signed in and this machine syncs automatically with Atuin's hosted sync service. It's off if you self-host, sign out, set `auto_sync = false` or set `[sync]` mode to `"off"`. If you use the daemon, setting `daemon.sync_frequency = 0` also turns feedback off.
 
-Other tool results prompt your agent to report repeated failures or unhelpful results. When the agent calls `atuin_submit_feedback`, Atuin sends the agent's message (up to 2,000 characters) to `https://hub.atuin.sh/api/v0/mcp/feedback`. Atuin includes the tool name and MCP client name when available and uses your Hub token if you have one.
+Other tool results prompt your agent to report repeated failures or unhelpful results. When the agent calls `atuin_submit_feedback`, Atuin sends the agent's message (up to 2,000 characters) to `https://hub.atuin.sh/api/v0/mcp/feedback`. Atuin includes the tool name and MCP client name when available and uses your authentication token if you have one.
 
 The Atuin team can read the message. The tool tells the agent to leave out secrets, command output and thread content, but it doesn't filter the text the agent writes.
 
