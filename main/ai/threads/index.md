@@ -1,16 +1,22 @@
 # Threads
 
-A thread is a conversation that Atuin captured from a coding agent. To get started locally, run the following command in a terminal.
+Atuin saves conversations with coding agents as threads. You can search for a conversation you started in Claude Code and continue it in Codex.
+
+On macOS or Linux, this command installs Atuin and sets up Threads without enabling shell history recording.
 
 ```
-atuin threads setup
+curl --proto '=https' --tlsv1.2 -LsSf https://setup.atuin.sh/threads | sh
 ```
+
+On Windows, [install Atuin with WinGet](https://docs.atuin.sh/latest/guide/installation/#on-windows) and run `atuin threads setup` in a new terminal.
+
+Follow the [Threads quickstart](https://docs.atuin.sh/latest/ai/getting-started/index.md) to import and resume a conversation. You can use Threads locally without an account.
 
 Setup registers the [local MCP server](https://docs.atuin.sh/latest/ai/mcp/index.md) for every supported agent it finds through your `PATH`, local session stores or MCP configuration files. It keeps existing Atuin registrations. Restart your agent and ask *"What did we work on in my last Atuin thread?"*
 
 Setup enables the daemon and ongoing capture for **all supported agents**. To limit MCP, mod installation and historical import to one agent, give its name. For example, run `atuin threads setup claude-code`. A conversation you resume can be captured in full, even if you declined import or chose a different agent. Amp stores conversations remotely and needs a [separate plugin](#amp) for live capture.
 
-Each connected agent can read threads across agents, shell history and saved command output. Setup leaves shell initialization files, keybinding settings and command logging hooks alone. It doesn't import shell history. If your shell already loads Atuin, `atuin init` can bind Ctrl-T on the next shell start when `bind_ai_resume` is on.
+Each connected agent can read threads across agents, shell history and saved command output. `atuin threads setup` leaves shell initialization files, keybinding settings and command logging hooks alone. It doesn't import shell history. If your shell already loads Atuin, `atuin init` can bind Ctrl-T on the next shell start when `bind_ai_resume` is on.
 
 ## The Atuin mod
 
@@ -173,6 +179,33 @@ atuin threads search "flaky test"
 - An empty query (`atuin threads search ""`) lists the newest threads first, rather than returning nothing.
 - `--harness` limits the search to one agent.
 
+## Deleting threads and messages
+
+Run `atuin threads list` to find a thread ID. To remove one message, run `atuin threads show` with the thread ID and copy the short ID beside the message's timestamp. Replace the example IDs below with yours.
+
+```
+atuin threads show 1badcafe
+atuin threads delete 1badcafe --message a1b2c3d4
+atuin threads delete 1badcafe
+atuin threads delete 9fe8a741 70b4a287 --dry-run
+```
+
+A short ID must identify just one thread or, for `--message`, one message within that thread. If a thread ID is ambiguous, use the full `atuin_id` from `atuin threads list --style json`. For a message, use the full `id` from `atuin threads show 1badcafe --style json`. You can also use a harness's thread ID or `latest` for the most recently active thread.
+
+To select a group, combine any of `--workspace`, `--harness` and `--before`. The thread must match every filter. This example previews Codex threads whose recorded working directory is in the current directory or below it and whose last activity was strictly before the specified time.
+
+```
+atuin threads delete --workspace . --harness codex --before 2026-11-01T00:00:00Z --dry-run
+```
+
+- `--dry-run` lists the selection without deleting anything. Running a new command selects again. Use `--all --dry-run` to preview every local thread.
+- Without `--dry-run`, Atuin asks for confirmation. Pressing Enter cancels. Use `--yes` to skip the prompt, including in scripts.
+- Deleting one message keeps the rest of the thread open for new replies. If you delete a tool call, Atuin withholds any output that arrives for that call later. If you delete the last known working directory, Atuin withholds tool inputs and outputs until the agent supplies a directory. Deleting a thread also stops Atuin from capturing new messages with that same agent and session ID. A separately identified fork or subagent survives unless you select it too.
+
+Deletion takes effect locally, including offline. With [sync](https://docs.atuin.sh/latest/guide/sync/index.md) enabled for Threads, other updated devices apply the deletion when they sync. They receive the exact selection, so the filters won't remove a new thread that matches later. Re-importing the same transcript or rebuilding the index won't bring the deleted items back. You can't undo a deletion.
+
+**This affects your personal Threads.** Your agent's own transcript, copies you shared elsewhere and text quoted in other messages stay in place. Resuming an agent's existing local transcript can still show that text. Older Atuin versions can still show deleted messages. Encrypted sync history and backups can retain their contents.
+
 ## Resuming
 
 `atuin resume` (or [a key bound to it](https://docs.atuin.sh/latest/configuration/key-binding/#thread-resume-key)) opens a picker over your threads. It works like the history search: type to search, `Ctrl`+`O` inspects the selected thread, and `Esc` leaves. `atuin threads resume` is the same command, under its longer name.
@@ -321,10 +354,15 @@ To resume an agent's sessions with a command of your own in place of the built-i
 ```
 [threads.resume]
 claude = "claude --resume {id} --model opus"
+codex = "rex run -c {cwd} -- ~/.config/rex/scripts/start-agent.sh codex resume {id}"
 pi = "pi --session {path}"
 ```
 
-Each value is substituted within its word, unquoted, so don't quote them, and don't pass them through another shell (`sh -c "..."`), which would split and expand them. The program is looked up in `PATH` only: shell aliases, functions and `~/` aren't expanded, so give a full path for a program that isn't in `PATH`.
+Atuin expands `~` on its own or at the start of a path like `~/bin`. It also expands environment variables like `$HOME` and `${HOME}`. If a variable is unset, Atuin reports an error unless you supply a default such as `${EDITOR:-vi}`.
+
+Double quotes allow variables to expand and keep `~` literal. To pass both literally, use single quotes inside the template, as in `'$HOME'` or `'~/bin'`. You can also escape them with a backslash. In a double-quoted TOML string, write `\\$HOME` or `\\~/bin`.
+
+Atuin then fills in `{id}`, `{path}` and `{cwd}`. Each value stays in its word, even if it contains spaces, `$` or `~`. Leave the placeholders unquoted and avoid passing them through another shell (`sh -c "..."`), which could split or expand them. Give the program's path or a name in `PATH`. Atuin can't look up shell aliases or functions.
 
 Before `[threads]`, these settings were `capture_sessions` and `capture_tools` under `[ai]`, and the picker's under `[ai.sessions]`. Those still work for any setting `[threads]` doesn't set, as do the old `atuin ai session` and `atuin ai resume` commands.
 
