@@ -61,6 +61,7 @@ That imports every session the agents have on this machine (or just one agent's,
 - **Supported coding agents:** 12 harnesses (11 locally stored agents with full cross-machine restore, `--fork`, and `--in` continue-in handoff, plus Amp with capture, native resume, and continue-out).
 - **End-to-end encrypted sync:** **Yes** — opt-in client-side E2EE via Atuin Cloud (free for personal use) or a self-hosted MIT-licensed sync server.
 - **MCP server (`atuin mcp`):** **Yes** — run `atuin setup --only --mcp` to register Atuin's local stdio MCP server (`atuin_threads_search`, `atuin_threads_list`, `atuin_threads_read`, `atuin_history`, `atuin_output`, `atuin_output_search`) with any of the 12 supported agents.
+- Claude Code and Codex can also [message other live threads](https://docs.atuin.sh/latest/ai/mcp/#messaging-live-threads) on the same machine when you enable messaging.
 
 | Agent                   | `--harness` / alias      | Capture & search                      | Native resume                | E2EE sync & cross-machine restore     | Fork & `--in` target                        | Agent command hooks | MCP (`atuin mcp`) |
 | ----------------------- | ------------------------ | ------------------------------------- | ---------------------------- | ------------------------------------- | ------------------------------------------- | ------------------- | ----------------- |
@@ -68,7 +69,7 @@ That imports every session the agents have on this machine (or just one agent's,
 | **Codex**               | `codex`                  | Yes                                   | Yes                          | Yes                                   | Yes                                         | Yes                 | Yes               |
 | **opencode**            | `opencode`               | Yes                                   | Yes                          | Yes                                   | Yes                                         | Yes                 | Yes               |
 | **GitHub Copilot CLI**  | `copilot`                | Yes                                   | Yes                          | Yes                                   | Yes                                         | Yes                 | Yes               |
-| **Antigravity (`agy`)** | `antigravity`, `agy`     | Yes (CLI only)                        | Yes                          | Yes                                   | Yes                                         | No                  | Yes               |
+| **Antigravity (`agy`)** | `antigravity`, `agy`     | Yes (CLI and desktop apps)            | Yes (`agy`)                  | Yes                                   | Yes                                         | No                  | Yes               |
 | **Grok Build**          | `grok`, `grok-build`     | Yes                                   | Yes                          | Yes                                   | Yes                                         | Yes                 | Yes               |
 | **Hermes Agent**        | `hermes`, `hermes-agent` | Yes                                   | Yes                          | Yes (via plugin)                      | Yes (via plugin)                            | Yes                 | Yes               |
 | **Kiro**                | `kiro`, `kiro-cli`       | Yes                                   | Yes                          | Yes                                   | Yes                                         | Yes                 | Yes               |
@@ -135,9 +136,16 @@ Atuin doesn't yet use Vibe's hooks (added in Vibe 3.1.1) to record the commands 
 
 ### Antigravity
 
-Atuin reads the conversations of Antigravity's CLI, `agy`, from `~/.gemini/antigravity-cli`: each one's transcript in `brain/<id>/.system_generated/logs/`, and its title, directory and the conversation that started it (for a subagent) from agy's `conversation_summaries.db`. A `/fork` is a child of the conversation it was forked from, and a turn `/rewind` dropped stays in the thread as a branch the conversation left. The Antigravity editor and desktop app aren't read.
+Atuin watches two directories for Antigravity conversations.
 
-`atuin resume` reopens a conversation with `agy --conversation <id>`, from the directory it worked in. Atuin writes a conversation into agy's own store (`conversations/<id>.db`) to restore one recorded on another machine, fork one, or continue another agent's session in agy, with the other agent's shell, read, write and edit calls as agy's `run_command`, `read_file`, `write_file` and `edit_file`. agy keeps a conversation as one line of steps, so what Atuin writes is the branch agy resumes: a turn undone with `/rewind` stays out of it. Beside it, `brain/<id>/atuin.json` holds the messages Atuin wrote, which agy doesn't put in its own transcript. agy takes no messages added to a conversation it has, so Atuin never catches up or switches an agy copy: a copy behind, or gone another way, forks.
+- `~/.gemini/antigravity-cli` holds conversations from the CLI (`agy`).
+- `~/.gemini/antigravity` holds conversations from the Antigravity desktop app and Antigravity sessions started in Gemini for Mac.
+
+Desktop capture works without installing `agy`. Run `atuin threads import --harness antigravity` to import past conversations from both directories. Use `--harness antigravity` to search them together.
+
+Atuin reads each transcript from `brain/<id>/.system_generated/logs/` and looks up its title, workspace and subagent parent in the same app's `conversation_summaries.db`. A `/fork` is a child of the conversation it was forked from, and a turn `/rewind` dropped stays in the thread as a branch the conversation left.
+
+`atuin resume` runs `agy --conversation <id>` in the conversation's workspace. For a local desktop session, Atuin adds `--app_data_dir=antigravity` so that `agy` opens the desktop copy. Atuin writes a conversation into agy's CLI store (`conversations/<id>.db`) to restore one recorded on another machine, fork one, or continue another agent's session in agy, with the other agent's shell, read, write and edit calls as agy's `run_command`, `read_file`, `write_file` and `edit_file`. agy keeps a conversation as one line of steps, so what Atuin writes is the branch agy resumes: a turn undone with `/rewind` stays out of it. Beside it, `brain/<id>/atuin.json` holds the messages Atuin wrote, which agy doesn't put in its own transcript. agy takes no messages added to a conversation it has, so Atuin never catches up or switches an agy copy: a copy behind, or gone another way, forks.
 
 agy's store isn't documented, and Atuin writes it as agy 1.5 does. If a later agy can't open a conversation Atuin wrote, `agy --conversation` starts a new one instead, and the thread is still in Atuin.
 
